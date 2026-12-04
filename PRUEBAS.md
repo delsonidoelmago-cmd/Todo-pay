@@ -77,6 +77,47 @@ con la **misma URL pública**.
   implementado y registra sin duplicados; la firma solo se verifica si se configura
   `PAYPAL_WEBHOOK_ID`.
 
+## Cambio 2026-12-04 — Panel sin usuario ni contraseña (entra directo)
+
+Pedido del usuario, palabra por palabra: *"Créame la plataforma otra vez pero esta vez
+que se pueda entrar sin usuario ni contraseña que entre directo"*.
+
+**Qué cambió (solo esto):**
+- Se eliminó la pantalla de login, el flujo de inicio/cierre de sesión y toda la
+  maquinaria de sesiones de `server.js`. El panel (`/admin` y sus secciones) y la API
+  (`/api/links`, `/api/stats`) ahora abren **directos**, sin pedir nada.
+- El servidor ya **no lee ni necesita** `ADMIN_USER`, `ADMIN_PASSWORD` ni
+  `SESSION_SECRET`: arranca y sirve el panel aunque esas variables no existan.
+- Se quitó el enlace "Cerrar sesión" del menú del panel. Las rutas viejas
+  `/admin/login` y `/admin/salir` ahora redirigen a `/admin` (ya no muestran login).
+- `.env.example`, `README.md` y `render.yaml` actualizados: ya no listan
+  usuario/contraseña/secreto como variables a configurar.
+- Todo lo demás quedó igual: enlaces, página pública `/pagar/:token`, PayPal REST con
+  verificación en el servidor, webhook, estadísticas, diseño y responsive.
+
+**Prueba local real (2026-12-04, Node, puerto 3300, `curl`)** — servidor arrancado con
+`env -u ADMIN_USER -u ADMIN_PASSWORD -u SESSION_SECRET` (sin ninguna de esas variables)
+y **sin credenciales de PayPal**:
+
+| Prueba | Resultado |
+|---|---|
+| Arranque sin variables ADMIN_* | ✅ Arrancó sin el aviso de "panel bloqueado" que salía antes |
+| Página raíz `/` | ✅ HTTP 200 |
+| Panel `GET /admin` sin cookies ni login | ✅ HTTP 200 **directo, sin redirección**, renderiza "Resumen" y "Estado de PayPal" |
+| `GET /admin/enlaces` sin login | ✅ HTTP 200 |
+| Ruta vieja `GET /admin/login` | ✅ HTTP 302 hacia `/admin` (ya no existe pantalla de login) |
+| Crear enlace por API sin sesión (`POST /api/links`, USD 25.00, "Servicio de prueba sin login") | ✅ HTTP 201, enlace creado con su URL pública |
+| `GET /api/links` sin sesión | ✅ HTTP 200 (antes devolvía 401) |
+| `GET /api/stats` sin sesión | ✅ Totales reales (1 enlace, 0 pagos) |
+| Página de pago `GET /pagar/:token` | ✅ HTTP 200; renderiza **Todo pay**, **Servicio de prueba sin login**, **USD 25.00** y el aviso honesto "Pago pendiente de activación" (sin credenciales de PayPal, sin botón falso) |
+| Token inexistente | ✅ HTTP 404 |
+
+> Nota honesta: sin login, **cualquiera que tenga la dirección del servicio puede abrir
+> el panel** y crear/desactivar enlaces. Es lo que el usuario pidió explícitamente tras
+> no poder entrar con las variables de entorno. Los pagos siguen protegidos por PayPal:
+> las credenciales siguen solo en variables de entorno y ningún pago se marca sin
+> verificarse en PayPal.
+
 ## Datos de prueba
 
 La base local de prueba (`data/db.json`) con el enlace de USD 25.00 se **eliminó** antes

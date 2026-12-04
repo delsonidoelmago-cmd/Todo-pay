@@ -10,12 +10,6 @@ services:
         value: Todo pay
       - key: PAYPAL_ENV
         value: sandbox
-      - key: ADMIN_USER
-        sync: false
-      - key: ADMIN_PASSWORD
-        sync: false
-      - key: SESSION_SECRET
-        generateValue: true
       - key: PUBLIC_BASE_URL
         sync: false
       - key: PAYPAL_CLIENT_ID

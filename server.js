@@ -13,9 +13,7 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Todo pay';
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const SESSION_SECRET = process.env.SESSION_SECRET || 'secreto-de-desarrollo-cambialo';
+// El panel entra DIRECTO: sin usuario ni contrasena (pedido del dueno, 2026-12-04).
 const PAYPAL_ENV = (process.env.PAYPAL_ENV || 'sandbox').toLowerCase() === 'live' ? 'live' : 'sandbox';
 const PAYPAL_CLIENT_ID = process.env.PAYPAL_CLIENT_ID || '';
 const PAYPAL_CLIENT_SECRET = process.env.PAYPAL_CLIENT_SECRET || '';
@@ -57,18 +55,6 @@ function esc(s) {
 function fmtMoney(amount, currency) {
   return `${currency} ${Number(amount).toFixed(2)}`;
 }
-function hashPassword(password, salt) {
-  return crypto.scryptSync(String(password), salt, 64).toString('hex');
-}
-// La contrasena del panel se hashea al arrancar (scrypt de Node, sin dependencias nativas).
-const ADMIN_SALT = crypto.createHash('sha256').update('links-pago::' + ADMIN_USER).digest('hex').slice(0, 32);
-const ADMIN_PASSWORD_HASH = ADMIN_PASSWORD ? hashPassword(ADMIN_PASSWORD, ADMIN_SALT) : '';
-function checkPassword(password) {
-  if (!ADMIN_PASSWORD_HASH || !password) return false;
-  const candidate = Buffer.from(hashPassword(password, ADMIN_SALT), 'hex');
-  const stored = Buffer.from(ADMIN_PASSWORD_HASH, 'hex');
-  return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
-}
 function publicBase(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL;
   const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
@@ -79,36 +65,11 @@ function linkUrl(req, token) {
   return `${publicBase(req)}/pagar/${token}`;
 }
 
-// ---------- Sesiones (cookie firmada, token aleatorio en memoria) ----------
-const sessions = new Map(); // token -> { user, createdAt }
-function signSession(token) {
-  return crypto.createHmac('sha256', SESSION_SECRET).update(token).digest('hex');
-}
-function parseCookies(req) {
-  const out = {};
-  String(req.headers.cookie || '').split(';').forEach((part) => {
-    const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
-  });
-  return out;
-}
-function currentSession(req) {
-  const raw = parseCookies(req).sid;
-  if (!raw) return null;
-  const [token, sig] = raw.split('.');
-  if (!token || !sig) return null;
-  const expected = signSession(token);
-  const a = Buffer.from(sig), b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const s = sessions.get(token);
-  if (!s) return null;
-  if (Date.now() - s.createdAt > 1000 * 60 * 60 * 12) { sessions.delete(token); return null; }
-  return s;
-}
+// ---------- Acceso al panel: DIRECTO, sin login ----------
+// A pedido del dueno, el panel abre directo al entrar a la direccion:
+// no hay pantalla de login, ni usuario, ni contrasena, ni sesiones.
 function requireAdmin(req, res, next) {
-  if (currentSession(req)) return next();
-  if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Sesion no valida. Inicia sesion en el panel.' });
-  return res.redirect('/admin/login');
+  return next();
 }
 
 // ---------- PayPal REST (servidor) ----------
@@ -207,7 +168,7 @@ function adminShell(title, inner) {
     <header><b>${esc(BUSINESS_NAME)} — Panel de Links de Pago</b>
       <nav style="margin-top:8px">
         <a href="/admin">Resumen</a><a href="/admin/enlaces">Enlaces</a><a href="/admin/transacciones">Transacciones</a>
-        <a href="/admin/configuracion">Configuracion</a><a href="/admin/salir">Cerrar sesion</a>
+        <a href="/admin/configuracion">Configuracion</a>
       </nav></header>
     <main>${inner}</main>`);
 }
@@ -223,41 +184,9 @@ app.get('/', (req, res) => {
     </div></main>`));
 });
 
-// ---------- Login / sesion ----------
-app.get('/admin/login', (req, res) => {
-  if (currentSession(req)) return res.redirect('/admin');
-  const err = req.query.error ? '<p class="bad">Usuario o contrasena incorrectos.</p>' : '';
-  const warn = !ADMIN_PASSWORD ? '<div class="aviso"><b>Falta configurar ADMIN_PASSWORD</b> en las variables de entorno. Sin eso nadie puede entrar al panel.</div>' : '';
-  res.send(page('Iniciar sesion', `
-    <header><b>${esc(BUSINESS_NAME)} — Panel administrativo</b></header>
-    <main><div class="card" style="max-width:420px;margin:24px auto">
-      <h2>Iniciar sesion</h2>${warn}${err}
-      <form method="post" action="/admin/login">
-        <label>Usuario</label><input name="user" autocomplete="username" required>
-        <label>Contrasena</label><input name="password" type="password" autocomplete="current-password" required>
-        <p><button type="submit">Entrar</button></p>
-      </form>
-    </div></main>`));
-});
-app.post('/admin/login', (req, res) => {
-  const { user, password } = req.body || {};
-  if (user === ADMIN_USER && checkPassword(password)) {
-    const token = crypto.randomBytes(32).toString('hex');
-    sessions.set(token, { user, createdAt: Date.now() });
-    const secure = req.secure || (req.headers['x-forwarded-proto'] || '').includes('https');
-    res.setHeader('Set-Cookie', `sid=${token}.${signSession(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 12}${secure ? '; Secure' : ''}`);
-    logActivity(`Inicio de sesion del administrador`);
-    saveDb();
-    return res.redirect('/admin');
-  }
-  return res.redirect('/admin/login?error=1');
-});
-app.get('/admin/salir', (req, res) => {
-  const raw = parseCookies(req).sid;
-  if (raw) sessions.delete(raw.split('.')[0]);
-  res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0');
-  res.redirect('/admin/login');
-});
+// ---------- Sin login: las rutas viejas de sesion llevan directo al panel ----------
+app.get('/admin/login', (req, res) => res.redirect('/admin'));
+app.get('/admin/salir', (req, res) => res.redirect('/admin'));
 
 // ---------- Panel: resumen / estadisticas ----------
 function computeStats() {
@@ -387,7 +316,7 @@ app.post('/admin/enlaces/:id/estado', requireAdmin, (req, res) => {
   res.redirect('/admin/enlaces');
 });
 
-// ---------- API (para integraciones y pruebas; requiere sesion de admin) ----------
+// ---------- API (para integraciones y pruebas; mismo acceso directo que el panel) ----------
 app.post('/api/links', requireAdmin, (req, res) => {
   const v = validateLinkInput(req.body || {});
   if (v.error) return res.status(400).json({ error: v.error });
@@ -658,9 +587,6 @@ app.post('/webhooks/paypal', async (req, res) => {
 
 app.use((req, res) => res.status(404).send(page('No encontrado', '<main><div class="card"><h2>Pagina no encontrada</h2><p><a href="/">Volver al inicio</a></p></div></main>')));
 
-if (!ADMIN_PASSWORD) {
-  console.warn('AVISO: ADMIN_PASSWORD no esta definida. El panel quedara bloqueado hasta configurarla.');
-}
 app.listen(PORT, () => {
   console.log(`Todo pay — Plataforma de Links de Pago escuchando en el puerto ${PORT}`);
   console.log(`Ambiente PayPal: ${PAYPAL_ENV} | Credenciales configuradas: ${paypalConfigured() ? 'si' : 'NO (modo pendiente de activacion)'}`);

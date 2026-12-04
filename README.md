@@ -1,7 +1,7 @@
 # Todo pay — Plataforma de Links de Pago (versión pública)
 
 Esta es la versión de la plataforma que vive **fuera de Muse**, en un hosting público.
-Tú creas enlaces de pago en tu panel privado y cada enlace tiene una **URL pública real**
+Tú creas enlaces de pago en tu panel y cada enlace tiene una **URL pública real**
 (`https://tu-servicio.onrender.com/pagar/XXXX`) que **cualquier cliente abre directo en su
 navegador** — Chrome en Android, Chrome/Edge/Firefox en la PC — **sin cuenta de Muse y sin
 instalar nada**. La misma URL sirve en el teléfono y en la computadora: el diseño es
@@ -14,7 +14,8 @@ Los pagos se procesan **solo con PayPal Checkout** hacia tu cuenta PayPal Busine
 
 ## 1. Qué trae
 
-- **Panel privado** con usuario y contraseña (variables de entorno): crear enlaces
+- **Panel de acceso directo**: entras a la dirección de tu servicio y el panel se abre
+  **sin usuario ni contraseña** (no hay pantalla de login). Desde ahí: crear enlaces
   (cantidad, moneda, servicio, descripción, cliente opcional), copiar la URL pública
   completa, activar/desactivar enlaces, historial de transacciones con filtros y
   estadísticas desde la base de datos real.
@@ -56,17 +57,15 @@ Los pagos se procesan **solo con PayPal Checkout** hacia tu cuenta PayPal Busine
    | Variable | Qué poner |
    |---|---|
    | `BUSINESS_NAME` | `Todo pay` |
-   | `PUBLIC_BASE_URL` | La URL de tu servicio, ej. `https://plataforma-links-de-pago.onrender.com` (sin barra al final) |
-   | `ADMIN_USER` | Tu usuario del panel, ej. `admin` |
-   | `ADMIN_PASSWORD` | Una contraseña fuerte para tu panel (guárdala bien; no la compartas por chat) |
-   | `SESSION_SECRET` | Una frase larga y aleatoria (32+ caracteres, inventada por ti) |
+   | `PUBLIC_BASE_URL` | La URL de tu servicio, ej. `https://todo-pay.onrender.com` (sin barra al final) |
    | `PAYPAL_ENV` | `sandbox` primero; `live` cuando vayas a cobrar de verdad |
    | `PAYPAL_CLIENT_ID` | El Client ID de tu app de PayPal (paso 3) |
    | `PAYPAL_CLIENT_SECRET` | El Secret de tu app de PayPal (paso 3) |
    | `PAYPAL_WEBHOOK_ID` | Opcional, ver paso 5 |
 
 4. Dale **Deploy**. Cuando termine, abre la URL de tu servicio: verás "Todo pay" y el
-   botón para entrar al panel. Entra con tu `ADMIN_USER` y `ADMIN_PASSWORD`.
+   botón para entrar al panel. **El panel abre directo, sin pedir usuario ni
+   contraseña** — no tienes que configurar nada más para entrar.
 
 > Nota del plan gratis: el servicio "se duerme" tras ~15 minutos sin uso y el primer
 > enlace que se abra después puede tardar unos segundos en despertar. Es normal en el
